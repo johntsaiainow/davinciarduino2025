@@ -159,6 +159,29 @@ This interface allows an external communication module to provide higher-level s
 
 The STM32 remains responsible for real-time machine operation while network functionality can remain isolated in a separate communication layer.
 
+## Energy Agent
+
+The STM32 runs a separate online logistic regression model for the chiller and hot-water tank. Each model uses ten weights for a bias, sine and cosine of the time of day, and seven weekday indicators. The firmware groups dispense events into five-minute buckets. Once the 30-minute lookahead has elapsed, it labels each bucket according to whether a dispense event for that resource occurred in the following six buckets. It updates the weights using stochastic gradient descent with L2 regularization.
+
+The firmware compares each resource's demand probability against thresholds adjusted by the business-hours window. At or above the high threshold it selects `PEAK_PREP`. At or below the deep-idle threshold it selects `DEEP_IDLE`. At or below the low threshold it selects `ECO_IDLE`. Between the low and high thresholds it selects `NORMAL`.
+
+| Mode | Chiller preset | Hot-water preset |
+| --- | --- | --- |
+| `PEAK_PREP` | Coldest | Hottest |
+| `NORMAL` | Default | Default |
+| `ECO_IDLE` | Less Cold | Less Hot |
+| `DEEP_IDLE` | Cold Saving | Hot Saving |
+
+The presets set the hot-water target and the chiller target and deadband. Disabling the agent restores the policy's normal targets while model learning continues. The firmware saves model weights and learning parameters to external flash, with EEPROM as a fallback for writes when configured.
+
+In `monitor.py`, menu option **29** configures the business schedule, **30** reads the energy policy, and **31** toggles the agent. Options **32–35** display or plot 24-hour schedules for the chiller and hot-water tank. The monitor computes these forecasts from the weights reported by the firmware.
+
+The serial JSON interface exposes `get_energy_policy`, `set_energy_policy`, and `set_energy_enabled`. The `energy` telemetry includes the active mode, separate demand probabilities (`p_next30m` for the chiller and `p_hot_next30m` for the hot-water tank), current temperature targets, and the chiller deadband.
+
+### Proposed Shadow Mode Validation
+
+The validation plan calls for an external power meter to measure actual energy use while a shadow controller estimates how the alternate policy would have behaved. The plan compares Energy Agent operation against normal operation, reports measured and estimated kWh separately, and checks water temperatures and service readiness alongside the energy results. The IoT retrofit proposal describes a separate gateway for collecting telemetry and providing remote access while the STM32 handles real-time control.
+
 ## Building
 
 This project uses **PlatformIO**.
@@ -313,4 +336,3 @@ See the repository license for licensing information.
 **DaVinci 20 Plus Controller Firmware**
 
 *Real-time machine control at the heart of the AquaMesh dispenser platform.*
-
