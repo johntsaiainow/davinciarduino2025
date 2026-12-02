@@ -123,3 +123,9 @@ In the proposed AquaMesh retrofit, an external gateway handles network connectiv
 - `getMachineStatus.py` and `getMachineStatusTB.py` read machine status.
 - `getNTC.py` and `getNTC2.py` query NTC temperature readings.
 - `setDateTime.py` sets the controller clock.
+
+## Technical documentation
+
+- [Serial protocol and telemetry](docs/serial-protocol.md)
+- [FAT12 storage and log collection](docs/storage-and-logs.md)
+- [Energy Agent model and validation](docs/energy-agent.md)
