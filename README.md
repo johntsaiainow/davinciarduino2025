@@ -159,6 +159,14 @@ This interface allows an external communication module to provide higher-level s
 
 The STM32 remains responsible for real-time machine operation while network functionality can remain isolated in a separate communication layer.
 
+## Log Storage and Retrieval
+
+The controller exposes its external W25Q64 flash as a FAT12 volume over USB Mass Storage. FAT12 is the intended location for historical machine log files. A USB host can mount the volume and copy any log files present on it. In this firmware revision, machine events are emitted as timestamped lines over USB serial and `Serial2`. Automatic log-file creation on FAT12 and a serial command for downloading historical files are pending.
+
+### IoT Module
+
+An IoT module connected to the controller's serial port can collect live machine events and JSON telemetry for remote monitoring. To pull historical FAT12 files, the module needs USB host support and must mount the controller's mass-storage volume. A module connected only by UART can collect the live stream.
+
 ## Energy Agent
 
 The STM32 runs a separate online logistic regression model for the chiller and hot-water tank. Each model uses ten weights for a bias, sine and cosine of the time of day, and seven weekday indicators. The firmware groups dispense events into five-minute buckets. Once the 30-minute lookahead has elapsed, it labels each bucket according to whether a dispense event for that resource occurred in the following six buckets. It updates the weights using stochastic gradient descent with L2 regularization.
@@ -289,17 +297,15 @@ The root README intentionally provides only a high-level project overview.
 
 ## Development Utilities
 
-Several Python utilities are included for development and diagnostics.
+### `monitor.py` (Terminal UI)
 
-They provide functions such as:
+The terminal monitor connects to the machine over serial. It provides live status, temperature graphs, Energy Agent controls and forecasts, and diagnostic commands. Menu option **4** streams live logs from the machine, and **27** displays messages collected during the current session. Use the host's mounted USB volume to copy any historical log files stored on FAT12.
 
-* Reading machine status
-* Reading NTC temperature information
-* Setting controller date and time
-* Testing serial communication
-* Development GUI interaction
+### `gui.py` (Desktop GUI)
 
-These tools are intended primarily for engineering, testing, and service use.
+The PySimpleGUI utility polls the machine over serial, displays status values, and appends readings to a local `machine_status.csv` file. By default it connects to `/dev/ttyUSB0` at 115200 baud.
+
+The other Python utilities read machine status or NTC temperatures and set the controller's date and time.
 
 ## Design Philosophy
 
