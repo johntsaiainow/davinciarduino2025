@@ -1,344 +1,125 @@
-# DaVinci Arduino 2025
+# DaVinci 20 Plus Controller Firmware
 
-Main controller firmware for the **DrinkStation DaVinci 20 Plus** beverage dispensing system.
+This repository contains the STM32 firmware and service tools for the DrinkStation DaVinci 20 Plus dispenser. The controller handles water dispensing, temperature regulation, machine safety, and the on-device Energy Agent. A service computer or external IoT module can read status and events over serial.
 
-This project implements the real-time machine-control layer responsible for beverage dispensing, temperature management, pumps, valves, compressor control, hot-water operation, flow measurement, safety functions, user controls, and communication with external IoT modules.
+## Build and connect
 
-## Overview
+The PlatformIO environment `genericSTM32F103RC` targets the STM32F103RC with the Arduino Maple core. Upload and debugging use ST-Link.
 
-The firmware runs on an **STM32F103** microcontroller using the Arduino framework and PlatformIO.
-
-It serves as the primary embedded controller for the dispenser.
-
-```text
-                    IoT / Communication Module
-                             │
-                         Serial / JSON
-                             │
-                             ▼
-                  ┌──────────────────────┐
-                  │      STM32F103       │
-                  │                      │
-                  │  DaVinci Controller  │
-                  └──────────┬───────────┘
-                             │
-          ┌──────────────────┼──────────────────┐
-          │                  │                  │
-          ▼                  ▼                  ▼
-     Dispensing          Thermal            Machine
-       System            Control            Interface
-          │                  │                  │
-     ┌────┴────┐       ┌─────┴─────┐      ┌────┴────┐
-     │ Valves  │       │Compressor │      │ Buttons │
-     │ Pumps   │       │ Hot Tank  │      │  LEDs   │
-     │ CO₂     │       │ Agitator  │      │ Safety  │
-     │ Flow    │       │   NTCs    │      │ Levels  │
-     └─────────┘       └───────────┘      └─────────┘
+```sh
+pio run -e genericSTM32F103RC
+pio run -e genericSTM32F103RC -t upload
+pio device monitor --baud 115200
 ```
 
-## Core Functions
+Install PlatformIO before building. PlatformIO resolves the dependencies declared in [platformio.ini](platformio.ini). The [lib/](lib/) directory includes the FlowMeter and ErriezDS1302 RTC libraries. Use the serial device assigned by your host when opening a monitor.
 
-The firmware provides control for:
+## Machine control
 
-* Sparkling water dispensing
-* Cold water dispensing
-* Alkaline water dispensing
-* Hot water dispensing
-* Automatic volume dispensing
-* Flow measurement
-* Water pump control
-* CO₂ valve control
-* Main and dispensing valves
-* Compressor control
-* Chiller bucket management
-* Hot tank temperature control
-* Agitator pump control
-* Filter status tracking
-* Child-safety handling
-* Push-button and LED interfaces
-* Temperature monitoring
-* EEPROM-based configuration
-* Machine status reporting
-* Serial / JSON communication
+| Function | What the controller handles |
+| --- | --- |
+| Dispensing | Cold, hot, sparkling, and alkaline water. Manual and preset-volume dispensing use buttons, valves, and flow-meter feedback. |
+| Thermal control | Chiller compressor and agitator pump, hot tank, and NTC temperature readings. Both thermal systems have configurable operating ranges. |
+| Operating modes | Manual, autofill, calibration, configuration, chiller refill, hot-water dispense, and safety. |
+| Protection and service | Water-level and flow checks, dispense timeouts, hot-water safety, filter-life tracking, and status reporting. |
+| Clock and schedules | RTC, time-zone offset, daylight saving, business schedule, and sleep settings. |
 
-## Operating Modes
+[src/main.cpp](src/main.cpp) coordinates machine state and serial commands. The control modules in [src/](src/) implement dispensing, valves, temperature sensing, thermal control, and filter status. The Energy Agent lives in [src/EnergyAgent.cpp](src/EnergyAgent.cpp), and [src/UsbFlashDrive.cpp](src/UsbFlashDrive.cpp) implements external flash and USB Mass Storage support.
 
-The controller supports multiple machine operating modes, including:
+## Serial communication
 
-```text
-Manual
-Autofill
-Calibration
-Configuration
-Chiller Bucket Refill
-Hot Tank Configuration
-Chiller Bucket Configuration
-Safety
-Hot Water Dispense
+Service hosts can use USB CDC or the controller's `Serial2` UART at 115200 baud. Send newline-terminated JSON commands. Status and test requests can be interleaved with timestamped event lines, so a client should parse JSON responses separately from text logs.
+
+```json
+{"command":"get_status"}
 ```
 
-The firmware manages transitions between these modes according to user input, machine state, sensor conditions, and remote commands.
-
-## Hardware Platform
-
-The current PlatformIO target is:
-
-**STM32F103RC**
-
-using the Arduino STM32 framework.
-
-Programming and debugging are configured for **ST-Link**.
-
-```text
-MCU        STM32F103
-Framework  Arduino
-Build      PlatformIO
-Programmer ST-Link
-Serial     115200 baud
-```
-
-USB CDC is also enabled for development and diagnostic communication.
-
-## Architecture
-
-The firmware is divided into functional control modules.
-
-```text
-src/
-├── main.cpp
-├── main.h
-│
-├── CompressorControl.cpp
-├── CompressorControl.h
-│
-├── HotTankControl.cpp
-├── HotTankControl.h
-│
-├── AgitatorPumpControl.cpp
-├── AgitatorPumpControl.h
-│
-├── FilterStatusCheck.cpp
-├── FilterStatusCheck.h
-│
-├── DateTime.cpp
-├── DateTime.h
-│
-├── temp_read.cpp
-├── temp_read.h
-│
-├── Button.h
-├── button.cpp
-│
-├── Led.h
-├── led.cpp
-│
-└── AppTypes.h
-```
-
-Each subsystem handles a specific part of the machine while `main.cpp` coordinates overall operation and system state.
-
-## Communication
-
-The controller communicates with external systems over serial at:
-
-```text
-115200 baud
-```
-
-Machine information and events can be exchanged using structured JSON messages.
-
-This interface allows an external communication module to provide higher-level services such as:
-
-* Wi-Fi connectivity
-* MQTT
-* Remote monitoring
-* IoT integration
-* Diagnostics
-* Firmware management
-* Cloud or local network services
-
-The STM32 remains responsible for real-time machine operation while network functionality can remain isolated in a separate communication layer.
-
-## Log Storage and Retrieval
-
-The controller exposes its external W25Q64 flash as a FAT12 volume over USB Mass Storage. FAT12 is the intended location for historical machine log files. A USB host can mount the volume and copy any log files present on it. In this firmware revision, machine events are emitted as timestamped lines over USB serial and `Serial2`. Automatic log-file creation on FAT12 and a serial command for downloading historical files are pending.
-
-### IoT Module
-
-An IoT module connected to the controller's serial port can collect live machine events and JSON telemetry for remote monitoring. To pull historical FAT12 files, the module needs USB host support and must mount the controller's mass-storage volume. A module connected only by UART can collect the live stream.
+| Purpose | Example commands |
+| --- | --- |
+| Diagnostics | `get_status`, `get_temp`, `get_hottank_info` |
+| Clock and schedule | `set_datetime`, `set_timezone_offset`, `set_dst_config`, `get_business_mode`, `set_business_schedule` |
+| Thermal and Energy Agent policy | `setchillerbucketmin`, `sethottankmax`, `get_energy_policy`, `set_energy_policy`, `set_energy_enabled` |
 
 ## Energy Agent
 
-The STM32 runs a separate online logistic regression model for the chiller and hot-water tank. Each model uses ten weights for a bias, sine and cosine of the time of day, and seven weekday indicators. The firmware groups dispense events into five-minute buckets. Once the 30-minute lookahead has elapsed, it labels each bucket according to whether a dispense event for that resource occurred in the following six buckets. It updates the weights using stochastic gradient descent with L2 regularization.
+The firmware runs separate online logistic regression models for the chiller and hot-water tank. Each uses ten weights for a bias, sine and cosine of time of day, and one indicator for each weekday. Dispense events accumulate in five-minute buckets. Once the lookahead is available, the model labels each bucket by whether demand for that resource occurred in the following six buckets and updates its weights using stochastic gradient descent with L2 regularization.
 
-The firmware compares each resource's demand probability against thresholds adjusted by the business-hours window. At or above the high threshold it selects `PEAK_PREP`. At or below the deep-idle threshold it selects `DEEP_IDLE`. At or below the low threshold it selects `ECO_IDLE`. Between the low and high thresholds it selects `NORMAL`.
+Each model estimates the chance of a dispense in the next 30 minutes. The policy adjusts its thresholds during the configured business-hours window and chooses an intent for each resource independently.
 
-| Mode | Chiller preset | Hot-water preset |
+| Intent | Chiller preset | Hot-water preset |
 | --- | --- | --- |
 | `PEAK_PREP` | Coldest | Hottest |
 | `NORMAL` | Default | Default |
 | `ECO_IDLE` | Less Cold | Less Hot |
 | `DEEP_IDLE` | Cold Saving | Hot Saving |
 
-The presets set the hot-water target and the chiller target and deadband. Disabling the agent restores the policy's normal targets while model learning continues. The firmware saves model weights and learning parameters to external flash, with EEPROM as a fallback for writes when configured.
+The presets supply the chiller target and deadband and the hot-water target. Disabling the agent restores the policy's normal targets while the models continue to learn. The firmware saves model weights and learning parameters in a reserved area of external flash, with an EEPROM write fallback when configured.
 
-In `monitor.py`, menu option **29** configures the business schedule, **30** reads the energy policy, and **31** toggles the agent. Options **32–35** display or plot 24-hour schedules for the chiller and hot-water tank. The monitor computes these forecasts from the weights reported by the firmware.
+The `energy` telemetry includes the combined intent, current targets, deadband, and model weights. `p_next30m` is the chiller demand probability and `p_hot_next30m` is the hot-water demand probability. The terminal monitor uses the weights to generate its 24-hour forecast.
 
-The serial JSON interface exposes `get_energy_policy`, `set_energy_policy`, and `set_energy_enabled`. The `energy` telemetry includes the active mode, separate demand probabilities (`p_next30m` for the chiller and `p_hot_next30m` for the hot-water tank), current temperature targets, and the chiller deadband.
+### Shadow Mode validation plan
 
-### Proposed Shadow Mode Validation
+The proposed validation uses an external power meter for actual kWh while a shadow controller estimates how the alternate policy would have behaved. The comparison reports measured and estimated kWh separately and tracks water temperatures and service readiness. This is a test plan for quantifying savings, and this repository does not report a measured savings result.
 
-The validation plan calls for an external power meter to measure actual energy use while a shadow controller estimates how the alternate policy would have behaved. The plan compares Energy Agent operation against normal operation, reports measured and estimated kWh separately, and checks water temperatures and service readiness alongside the energy results. The IoT retrofit proposal describes a separate gateway for collecting telemetry and providing remote access while the STM32 handles real-time control.
+## FAT12 storage and machine logs
 
-## Building
+The controller exposes the filesystem area of its W25Q64 flash over USB Mass Storage. A USB host can mount the FAT12 volume and copy historical log files if they are present. The Energy Agent model uses a separate reserved flash area outside the mounted volume.
 
-This project uses **PlatformIO**.
+In this revision, the firmware's event logger sends timestamped lines to USB serial and `Serial2`. Automatic event-log writes to FAT12 and a serial command to pull historical files are pending. For immediate logging, capture the live stream with the terminal monitor or an IoT module. To retrieve files already on the volume, use a USB host to mount and copy them.
 
-Clone the repository:
+`monitor.py` option **36** formats the external flash filesystem as FAT12. Formatting erases files on the volume.
 
-```bash
-git clone <repository-url>
-cd davinciarduino2025
+## Service tools and IoT integration
+
+### `monitor.py` (terminal UI)
+
+From the repository directory, install the Python dependencies and open the controller's serial port. Replace `/dev/ttyUSB0` with the port assigned by your host. Close any other application using the same port before connecting.
+
+```sh
+python3 -m pip install pyserial requests matplotlib
+python3 monitor.py --port /dev/ttyUSB0 --baud 115200
 ```
 
-Build the firmware:
+| Menu | Operation |
+| --- | --- |
+| **1**, **2**, **3** | Read status once, poll live status, or open the live temperature graph. |
+| **4**, **27** | Stream live serial output or review messages collected during this session. |
+| **5** | Start or stop background status recording. |
+| **6–13** | Restart the controller, read or change thermal settings, select a chiller preset, toggle the hot tank, or check its inactivity timer. See the menu discrepancy below. |
+| **14–16** | Open the dispensing submenu, read autofill volumes, or restore their defaults. |
+| **17–18** | Check or reset filter life. |
+| **19–26** | Set or inspect the clock, time zone, and daylight saving, or manage sleep and hot-water safety. |
+| **28–31** | Toggle business mode, edit its schedule, read the Energy Agent policy, or toggle the agent. |
+| **32–35** | Show the 24-hour chiller or hot-water schedule as a table (**32**, **33**) or graph (**34**, **35**). |
+| **36**, **37** | Format the FAT12 volume or exit the monitor. |
 
-```bash
-pio run
-```
+The monitor waits about five seconds after opening the port. Enter a menu number and press Enter. Use `--timeout` to change the serial read timeout from its one-second default.
 
-Upload using ST-Link:
+**Capture a service session.** Start with **1** to confirm status is coming back. Use **4** to watch timestamped events and raw JSON. Press `Ctrl+C` to return to the menu, then use **27** to review messages in memory. For a CSV of machine-status samples, use **5** to start one-second polling and **5** again to stop. The CSV is appended to `machine_status.csv` in the current working directory. Recording and live views share the same serial connection, so stop recording before starting a live view or sending other commands. Use **37** to stop recording and exit.
 
-```bash
-pio run -t upload
-```
+**Inspect the Energy Agent.** Use **30** to read the policy and **31** to switch its enabled state. Use **29** to enter comma-separated business days and same-day start and end times in `HH:MM` format. The prompts default to Monday through Friday, 08:00–18:00. Open **32–35** to inspect the hourly forecast for each thermal resource. The forecasts need the model weights returned by the controller.
 
-Monitor serial output:
+**Menu discrepancy.** In this revision, the displayed temperature labels for **6–10** are shifted. The actual actions for **6**, **7**, **8**, **9**, and **10** are restart, read temperatures, read temperature settings, set chiller limits, and set hot-tank limits, respectively. The hot-tank preset handler is unreachable because both preset handlers use **11**. The active **11** handler opens the chiller presets.
 
-```bash
-pio device monitor
-```
+**FAT12 access.** Copy historical files from the mounted USB volume. Use **36** only to format the volume, then type `FORMAT` at the confirmation prompt. Formatting erases existing files.
 
-## Project Structure
+### `gui.py` (desktop GUI)
 
-```text
-davinciarduino2025/
-├── src/                    # Main controller firmware
-├── include/                # Project include files
-├── lib/                    # Local libraries
-├── test/                   # Test resources
-├── platformio.ini          # PlatformIO configuration
-├── getMachineStatus.py     # Diagnostic utility
-├── getMachineStatusTB.py
-├── getNTC.py
-├── getNTC2.py
-├── setDateTime.py
-├── gui.py
-└── README.md
-```
+1. Open a desktop session with Python, PySimpleGUI, and pyserial available. Connect the controller and close the terminal monitor if it is using the same port.
+2. Check `SERIAL_PORT` near the top of `gui.py`. The default is `/dev/ttyUSB0` at 115200 baud. Edit the constant if your host assigned a different port.
+3. Run `python3 gui.py` from the repository directory. The **Davinci Status** window opens when the initial `getmachinestatus` reply includes `totalDispenseVolumeSinceFilterReset`.
+4. Watch the status values update as the GUI polls the controller. The GUI appends readings to `machine_status.csv` in the current working directory using the fields from the initial reply. Close the window to end polling.
 
-## Supporting Libraries
+If the GUI exits without opening a window, check the configured port and confirm the controller answers the legacy `getmachinestatus` command. The GUI displays and records machine status. Use the terminal monitor for live event logs, Energy Agent forecasts, and service commands.
 
-The project uses several embedded libraries, including:
+### IoT module
 
-* ArduinoJson
-* ShiftRegister74HC595
-* FlowMeter
-* ErriezDS1302
+An external gateway connected to `Serial2` can request machine status and forward JSON telemetry and live text logs to remote services. A gateway with USB host support can also mount the FAT12 volume and copy historical files that are present. UART provides access to the serial stream and commands. Filesystem access goes through USB Mass Storage.
 
-Some libraries are included locally under `lib/`.
+In the proposed AquaMesh retrofit, an external gateway handles network connectivity and remote telemetry while the STM32 continues to handle time-sensitive machine control. Gateway firmware and the remote service are outside this repository.
 
-## Related AquaMesh Architecture
+### Other diagnostic scripts
 
-The DaVinci controller can operate as the real-time machine layer within a broader AquaMesh architecture.
-
-```text
-                 Network / Services
-                        │
-                        ▼
-              ┌────────────────────┐
-              │ ESP32 Communication│
-              │       Module       │
-              └─────────┬──────────┘
-                        │
-                   Serial / JSON
-                        │
-                        ▼
-              ┌────────────────────┐
-              │    STM32F103       │
-              │ DaVinci Controller │
-              └─────────┬──────────┘
-                        │
-                        ▼
-               Physical Dispenser
-```
-
-This separation keeps network and service functions independent from time-sensitive machine control.
-
-## Documentation
-
-Detailed technical documentation should be maintained under `docs/`.
-
-```text
-docs/
-├── architecture.md
-├── hardware.md
-├── pinout.md
-├── operating-modes.md
-├── dispensing.md
-├── thermal-control.md
-├── serial-protocol.md
-├── commands.md
-├── configuration.md
-└── development.md
-```
-
-The root README intentionally provides only a high-level project overview.
-
-## Development Utilities
-
-### `monitor.py` (Terminal UI)
-
-The terminal monitor connects to the machine over serial. It provides live status, temperature graphs, Energy Agent controls and forecasts, and diagnostic commands. Menu option **4** streams live logs from the machine, and **27** displays messages collected during the current session. Use the host's mounted USB volume to copy any historical log files stored on FAT12.
-
-### `gui.py` (Desktop GUI)
-
-The PySimpleGUI utility polls the machine over serial, displays status values, and appends readings to a local `machine_status.csv` file. By default it connects to `/dev/ttyUSB0` at 115200 baud.
-
-The other Python utilities read machine status or NTC temperatures and set the controller's date and time.
-
-## Design Philosophy
-
-### Real-Time Control First
-
-Machine safety and physical control remain on the STM32 rather than depending on network availability.
-
-### Separation of Responsibilities
-
-The STM32 controls the machine.
-
-External communication modules provide networking and higher-level services.
-
-### Serviceability
-
-Machine state, configuration, diagnostics, and control functions are accessible through a structured communication interface.
-
-### Modular Control
-
-Major machine functions are separated into dedicated controller modules so the firmware can evolve without turning the main control loop into a monolithic implementation.
-
-## Status
-
-This repository contains the current development firmware for the DaVinci 20 Plus controller.
-
-The firmware continues to evolve as machine-control logic, IoT integration, diagnostics, and AquaMesh functionality are developed.
-
-## License
-
-See the repository license for licensing information.
-
----
-
-**DaVinci 20 Plus Controller Firmware**
-
-*Real-time machine control at the heart of the AquaMesh dispenser platform.*
+- `getMachineStatus.py` and `getMachineStatusTB.py` read machine status.
+- `getNTC.py` and `getNTC2.py` query NTC temperature readings.
+- `setDateTime.py` sets the controller clock.
